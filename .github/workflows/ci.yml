@@ -6,14 +6,16 @@ name: ci
 # prototype gate) run in the `gate` job, because they take minutes. pyproject's `addopts`
 # deselects both, so the shared workflow's bare `pytest` runs the offline tests.
 
+# The checks run on pull requests only: main takes changes through a PR with a green `ci`, so
+# running them again after the merge repeats it. A push to main runs `ci`, which passes on the
+# skipped jobs, then `publish`.
 on:
   pull_request:
   push:
     branches: [main]
 
 # A newer push to a PR cancels its older run. Each push to main gets a group of its own, so a
-# second merge inside the gate's run cannot drop the first one's run (GitHub keeps only one
-# pending run per group).
+# second merge cannot drop the first one's run (GitHub keeps only one pending run per group).
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -26,6 +28,7 @@ jobs:
   # pytest. Scope, markers and options live in pyproject.toml; DATABASE_URL comes from
   # .github/ci/env. tests/test_db.py migrates a throwaway database beside it.
   python:
+    if: github.event_name == 'pull_request'
     uses: neuroticsasquat-ch/workflows/.github/workflows/python.yml@v1
     with:
       postgres: "16"
@@ -34,6 +37,7 @@ jobs:
   # Builds each image without pushing and checks it doesn't run as root. The backup image is
   # built here so its first build is never on the mini at deploy time (deploy/restore.md).
   image:
+    if: github.event_name == 'pull_request'
     strategy:
       # One image failing must not cancel the other's build.
       fail-fast: false
@@ -54,9 +58,10 @@ jobs:
       target: ${{ matrix.target }}
 
   gate:
-    # The prototype gate (spec §11): every fixture star through the pipeline. On a PR it runs
-    # only when something it could catch has changed. The job itself always runs and reports,
-    # so a docs-only PR still gets a green `gate` (NEU-1838), and `ci` never sees it skipped.
+    # The prototype gate (spec §11): every fixture star through the pipeline. It runs only when
+    # something it could catch has changed. The job itself runs and reports on every PR, so a
+    # docs-only PR still gets a green `gate` (NEU-1838).
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
 
     steps:
@@ -69,17 +74,12 @@ jobs:
       - name: Decide whether the science can have changed
         id: scope
         env:
-          EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if [ "$EVENT" != "pull_request" ]; then
-            echo "A $EVENT event always runs the gate."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           # What the gate's result can depend on: the package, the fixtures, the gate test
-          # and its conftest, and the dependencies.
-          paths=(src tests/fixtures tests/test_prototype.py tests/conftest.py pyproject.toml uv.lock)
+          # and its conftest, the dependencies, the interpreter, and this job.
+          paths=(src tests/fixtures tests/test_prototype.py tests/conftest.py pyproject.toml uv.lock
+            .python-version .github/workflows/ci.yml)
           changed=$(git diff --name-only "origin/$BASE_REF...HEAD" -- "${paths[@]}")
           if [ -n "$changed" ]; then
             echo "Running the gate; this PR changes:"
@@ -115,8 +115,8 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
 
-  # main → latest and sha-<7> for each image, only after ci passed on that commit. Watchtower
-  # on the mini deploys latest.
+  # main → latest and sha-<7> for each image, only after `ci` passed (the checks ran on the PR).
+  # Watchtower on the mini deploys latest.
   publish:
     if: ${{ !cancelled() && github.event_name == 'push' && needs.ci.result == 'success' }}
     needs: ci

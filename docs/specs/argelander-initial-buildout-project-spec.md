@@ -1235,6 +1235,11 @@ from the grilling session:
   them; on a push to `main` it always runs them, each push in its own concurrency group. The job always reports, so the check exists on every PR.
   `task test` and the pre-push hook still run everything, gate included.
 
+  *Amended 2026-12-26:* the checks, `gate` included, run on PRs only. A push to `main` runs just
+  `ci` and `publish`. So that nothing the `main` run used to catch is lost, a change to
+  `.python-version` or `.github/workflows/ci.yml` now also runs the gate's tests on a PR. This
+  replaces "on a push to `main` it always runs them" above and "on push to `main`" below.
+
   *Amended 2026-11-09 (NEU-2245):* CI calls the shared workflows in
   `neuroticsasquat-ch/workflows@v1` (ops spec *Shared CI workflows*), which wins where it
   and this section disagree. `.github/workflows/ci.yml` runs on every PR and on push to
