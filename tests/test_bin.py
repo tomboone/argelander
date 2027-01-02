@@ -45,7 +45,8 @@ def tess(
 
 def rrab(phase: np.ndarray) -> np.ndarray:
     """An RRAB-like flux: a fast rise and slow decline, from its first four harmonics."""
-    return 1.0 + 0.2 * sum(np.sin(2 * np.pi * k * phase) / k for k in range(1, 5))
+    harmonics = (np.sin(2 * np.pi * k * phase) / k for k in range(1, 5))
+    return 1.0 + 0.2 * sum(harmonics, start=np.zeros_like(phase))
 
 
 def amplitude(lc: LightCurve, period: float) -> float:
